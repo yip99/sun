@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sun Explorer</title>
+
+    <link rel="stylesheet" href="styles.css" />
+
+    <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js"></script>
+</head>
+
+<body>
+    <div class="app">
+        <header class="topbar">
+            <div class="brand">
+                <h1>Sun</h1>
+                <span class="brand-meta" id="hdrMeta">Select a location</span>
+            </div>
+
+            <div class="controls-inline">
+                <div class="ctrl">
+                    <span class="ctrl-label">Location</span>
+                    <div class="combobox" id="countryCombobox">
+                        <button type="button" class="combobox-trigger" id="countryTrigger" aria-expanded="false" aria-haspopup="listbox">
+                            <span class="combobox-label" id="countryTriggerLabel">Select country...</span>
+                        </button>
+                        <div class="combobox-menu" role="listbox" id="countryMenu">
+                            <div class="combobox-search-wrap"><input type="text" id="countrySearch" class="combobox-search" placeholder="Search country or capital..." autocomplete="off" /></div>
+                            <div class="combobox-list" id="countryList"></div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn" id="btnLocate" title="Get current GPS location">Locate</button>
+                </div>
+
+                <div class="ctrl">
+                    <span class="ctrl-label">Latitude</span>
+                    <input type="number" id="inputLat" step="0.0001" min="-90" max="90" placeholder="Lat" style="width:78px;" aria-label="Latitude" />
+                    <span class="ctrl-label">Longitude</span>
+                    <input type="number" id="inputLng" step="0.0001" min="-180" max="180" placeholder="Lng" style="width:82px;" aria-label="Longitude" />
+                    <button type="button" class="btn btn-icon" id="btnFocusGlobe" title="Center view on pin">◎</button>
+                </div>
+
+                <div class="ctrl">
+                    <span class="ctrl-label">Timezone</span>
+                    <div class="seg" role="group" aria-label="Timezone select">
+                        <button type="button" class="active" data-tz-mode="selected">Country</button>
+                        <button type="button" data-tz-mode="local">Local</button>
+                    </div>
+                </div>
+
+                <div class="ctrl">
+                    <span class="ctrl-label">Year</span>
+                    <button type="button" class="btn btn-icon" id="btnYearPrev" title="Previous year">‹</button>
+                    <input type="number" id="inputYear" min="1900" max="2100" step="1" style="width:62px;text-align:center;font-weight:600;" aria-label="Year" />
+                    <button type="button" class="btn btn-icon" id="btnYearNext" title="Next year">›</button>
+                    <button type="button" class="btn" id="btnYearCurrent" title="Set year to current year">Current</button>
+                </div>
+            </div>
+        </header>
+
+        <div class="status-msg" id="statusBanner">
+            <span id="statusText"></span>
+            <button type="button" class="mini-btn" id="statusDismiss">Close</button>
+        </div>
+
+        <main class="workspace">
+            <section class="panel" aria-label="Earth View">
+                <div class="panel-head">
+                    <span class="panel-title" id="earthPanelTitle">2D Map</span>
+                    <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                        <span class="panel-sub" id="subsolarBadge">Subsolar: —</span>
+                        <div class="seg seg-sm" role="group" aria-label="Earth projection mode">
+                            <button type="button" class="active" data-view-mode="2d">2D</button>
+                            <button type="button" data-view-mode="3d">3D</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="globe-wrap" id="globeWrap">
+                    <canvas id="globeCanvas" style="display:none;"></canvas>
+                    <canvas id="map2dCanvas"></canvas>
+                    <div class="globe-hud-top">
+                        <div class="hud-chip" id="pinHud">Pin: <strong>None</strong> · Click map</div>
+                        <div class="hud-chip" id="hoverHud" style="display:none;">—</div>
+                    </div>
+                </div>
+            </section>
+
+            <div class="right-col">
+                <section class="today-panel" aria-label="24-Hour Daylight Chart">
+                    <div class="today-top">
+                        <div class="today-left">
+                            <span class="panel-title">24h Daylight</span>
+                            <input type="date" id="inputChartDate" class="today-date-input" aria-label="Date for 24-hour chart" />
+                            <button type="button" class="mini-btn" id="btnDateToday" title="Set date to today">Today</button>
+                            <span class="preview-pill" id="previewBadge">Preview</span>
+                            <span class="panel-sub" id="todayWeekdayLabel">—</span>
+                        </div>
+                        <div class="today-right">
+                            <span class="clock-pill" id="termClockLabel" title="Click or drag the 24h bar below to scrub the Earth terminator">—</span>
+                            <button type="button" class="mini-btn active" id="btnTermLive" title="Sync cursor and Earth terminator to live time">Live</button>
+                            <button type="button" class="mini-btn" id="btnTermPlay" title="Animate 24h solar terminator cycle (+1 day per 24h)">Play</button>
+                            <div class="seg seg-sm" role="group" aria-label="Animation speed">
+                                <button type="button" data-play-speed="0.5" title="0.5× animation speed (1.5h/s)">0.5×</button>
+                                <button type="button" class="active" data-play-speed="1" title="1× animation speed (3h/s)">1×</button>
+                                <button type="button" data-play-speed="2" title="2× animation speed (6h/s)">2×</button>
+                                <button type="button" data-play-speed="4" title="4× animation speed (12h/s)">4×</button>
+                                <button type="button" data-play-speed="8" title="8× animation speed (24h/s)">8×</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="today-24h-wrap" id="today24hWrap">
+                        <svg id="today24hChart"></svg>
+                        <div class="chart-tooltip" id="todayTooltip"></div>
+                    </div>
+                </section>
+
+                <section class="extremes-grid" id="extremesGrid" aria-label="Yearly Extremes"></section>
+
+                <section class="panel chart-panel" aria-label="Annual Chart">
+                    <div class="panel-head">
+                        <div style="display:flex;align-items:baseline;gap:8px;min-width:0;">
+                            <span class="panel-title">Annual Daylight — <span id="chartYearTitle">2026</span></span>
+                            <span class="panel-sub" id="chartSubTitle">—</span>
+                        </div>
+                        <div class="legend-inline">
+                            <span class="legend-item"><span class="swatch" style="background:#ffffff;"></span>Sunrise</span>
+                            <span class="legend-item"><span class="swatch" style="border-top:2px dotted #e4e4e7;"></span>Culmination</span>
+                            <span class="legend-item"><span class="swatch-box"></span>Day</span>
+                            <span class="legend-item"><span class="swatch" style="background:#a1a1aa;"></span>Sunset</span>
+                            <span class="legend-item"><span class="swatch" style="border-top:2px dashed #d4d4d8;"></span>Duration</span>
+                            <span class="legend-item"><span class="swatch-dot" style="background:#ffffff;border:1px solid #71717a;"></span>Extremes</span>
+                        </div>
+                    </div>
+                    <div class="chart-container" id="chartContainer">
+                        <svg id="solarChart"></svg>
+                        <div class="chart-tooltip" id="chartTooltip"></div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script type="module" src="main.js"></script>
+</body>
+
+</html>
